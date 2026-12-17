@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const FAKE = fileURLToPath(new URL("./fake-claude.mjs", import.meta.url));
 const FAKE_AGY = fileURLToPath(new URL("./fake-agy.mjs", import.meta.url));
+const FAKE_CODEX = fileURLToPath(new URL("./fake-codex.mjs", import.meta.url));
 const SERVER = fileURLToPath(new URL("../server.mjs", import.meta.url));
 export const KEY = "test-key";
 
@@ -16,9 +17,10 @@ export function useServer(port, env = {}) {
   before(async () => {
     chmodSync(FAKE, 0o755);
     chmodSync(FAKE_AGY, 0o755);
+    chmodSync(FAKE_CODEX, 0o755);
     server = spawn(process.execPath, [SERVER], {
       cwd: tmpdir(), // so a developer's own .env isn't picked up
-      env: { ...process.env, PORT: String(port), API_KEY: KEY, CLAUDE_CLI: FAKE, AGY_CLI: FAKE_AGY, DEFAULT_MODEL: "sonnet", TIMEOUT_SECONDS: "2", ...env },
+      env: { ...process.env, PORT: String(port), API_KEY: KEY, CLAUDE_CLI: FAKE, AGY_CLI: FAKE_AGY, CODEX_CLI: FAKE_CODEX, DEFAULT_MODEL: "sonnet", TIMEOUT_SECONDS: "2", ...env },
       stdio: ["ignore", "pipe", "pipe"],
     });
     await new Promise((resolve, reject) => {
@@ -41,9 +43,10 @@ export function useServer(port, env = {}) {
 export async function startupMessage(port, env = {}) {
   chmodSync(FAKE, 0o755);
   chmodSync(FAKE_AGY, 0o755);
+  chmodSync(FAKE_CODEX, 0o755);
   const server = spawn(process.execPath, [SERVER], {
     cwd: tmpdir(),
-    env: { ...process.env, PORT: String(port), CLAUDE_CLI: FAKE, AGY_CLI: FAKE_AGY, ...env },
+    env: { ...process.env, PORT: String(port), CLAUDE_CLI: FAKE, AGY_CLI: FAKE_AGY, CODEX_CLI: FAKE_CODEX, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";

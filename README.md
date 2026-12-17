@@ -174,6 +174,38 @@ agy is a coding agent, not a bare model, so a few things differ from Claude:
 - agy keeps a history of every conversation in `~/.gemini/antigravity-cli`, as it does for
   your own sessions. There's no flag to turn that off.
 
+## OpenAI / Codex (optional)
+
+With the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`) installed and
+signed in with your ChatGPT account, requests whose model is `codex`, `codex/<model>`,
+`openai/<model>`, or `*-codex` run through `codex exec` instead of Claude:
+
+```bash
+npm install -g @openai/codex
+codex login    # once: sign in with your ChatGPT account in the browser
+```
+
+Use `codex` to let Codex pick its default model, or name one explicitly (e.g.
+`codex/gpt-5.4`, `openai/gpt-5.4-mini`, `gpt-5.3-codex`). Unprefixed OpenAI names like
+`gpt-4o`, `gpt-4o-mini`, and `o3` still map to Claude by default so existing tools work
+without Codex installed; use `MODEL_ALIASES` (e.g. `gpt-4o=codex/gpt-5.4`) if you want
+them routed to Codex instead.
+
+A few things differ from Claude:
+
+- Each request runs in its own empty folder with `--sandbox read-only`,
+  `--skip-git-repo-check`, and `--ephemeral` (no session files written to `~/.codex`).
+  Exported `OPENAI_API_KEY` / `OPENAI_BASE_URL` env vars are stripped so Codex stays on
+  your ChatGPT login and never loops back into cli-bridge.
+- Images are passed natively with `--image`; PDFs are saved into the request's temp
+  folder for Codex to read, and the folder is deleted afterwards.
+- Web search is off by default (`-c web_search="disabled"`) and turned on per request
+  (`-c web_search="live"`) when `web_search_options` / `"web_search": true` is set.
+- Tool calling, structured JSON (`--output-schema` with strict-schema normalization),
+  streaming (including reasoning summaries and web search events), and effort (`low` …
+  `xhigh`; `max` maps to `xhigh`) work. `max_tokens` warns (not capped); `mcp_servers`
+  and `max_turns` are refused (HTTP 400).
+
 ## Features
 
 ### Tool calling
@@ -345,6 +377,8 @@ server is where you decide how much of your data an agent can reach.
 | `ALLOWED_ORIGINS` | none | Requests carrying a browser `Origin` are refused unless listed, so a web page can't spend your subscription |
 | `CLAUDE_CLI` | `claude` | Full path, if it isn't on `PATH` |
 | `AGY_CLI` | `agy` | The Antigravity CLI, for `gemini-*` models. Full path if it isn't on `PATH` (e.g. `~/.local/bin/agy` under a background service) |
+| `CODEX_CLI` | `codex` | The OpenAI Codex CLI, for `codex`, `codex/*`, `openai/*`, and `*-codex` models. Full path if it isn't on `PATH` |
+| `CODEX_MODELS` | none | Extra Codex model ids (comma-separated) to advertise in `GET /v1/models` alongside `codex` |
 
 Names starting with `gemini` go to Gemini unchanged (an alias can point at one too, e.g.
 `gpt-4o=gemini-3.8-flash-high`). Without your own aliases, names that don't mention a

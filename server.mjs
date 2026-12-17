@@ -11,11 +11,12 @@
 import http from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import {
-  AGY_CLI, ALLOWED_ORIGINS, API_KEY, CLAUDE_CLI, DEFAULT_MODEL, DEFAULT_SYSTEM, HOST, MAX_CONCURRENT, MODELS, PORT, TOOLS,
+  AGY_CLI, ALLOWED_ORIGINS, API_KEY, CLAUDE_CLI, CODEX_CLI, DEFAULT_MODEL, DEFAULT_SYSTEM, HOST, MAX_CONCURRENT, MODELS, PORT, TOOLS,
 } from "./lib/config.mjs";
 import { checkLogin, effortOf, maxTurnsOf, resolveModel, toolServers } from "./lib/claude.mjs";
 import { liveStats, modelOf, outputOf, stats, usageOf } from "./lib/cli.mjs";
-import { isGemini, runModel } from "./lib/backends.mjs";
+import { isCodex, isGemini, modelOwner, runModel } from "./lib/backends.mjs";
+import { checkCodexLogin, codexModels } from "./lib/codex.mjs";
 import { checkGeminiLogin, geminiModels } from "./lib/gemini.mjs";
 import { anthropicErrorType, messages } from "./lib/anthropic.mjs";
 import { chatCompletions } from "./lib/openai.mjs";
@@ -37,7 +38,7 @@ async function ask(req, res) {
   if (!body.prompt || typeof body.prompt !== "string") throw new HttpError(400, 'Send JSON like {"prompt": "hi"}');
   const model = resolveModel(body.model);
   const warnings = [];
-  const maxTokens = maxTokensOf(body.max_tokens, { gemini: isGemini(model), warnings });
+  const maxTokens = maxTokensOf(body.max_tokens, { gemini: isGemini(model), codex: isCodex(model), warnings });
   warn(res, warnings);
   const result = await runModel({
     system: body.system || DEFAULT_SYSTEM,
@@ -64,7 +65,7 @@ async function ask(req, res) {
 
 // The Anthropic SDKs send an anthropic-version header and expect their own shape.
 function models(req, res) {
-  const ids = [...new Set([DEFAULT_MODEL, ...MODELS, ...geminiModels])];
+  const ids = [...new Set([DEFAULT_MODEL, ...MODELS, ...geminiModels, ...codexModels])];
   if (req.headers["anthropic-version"]) {
     const created_at = new Date().toISOString();
     return sendJson(res, 200, {
@@ -75,7 +76,7 @@ function models(req, res) {
     });
   }
   const created = Math.floor(Date.now() / 1000);
-  sendJson(res, 200, { object: "list", data: ids.map((id) => ({ id, object: "model", created, owned_by: isGemini(id) ? "google" : "anthropic" })) });
+  sendJson(res, 200, { object: "list", data: ids.map((id) => ({ id, object: "model", created, owned_by: modelOwner(id) })) });
 }
 
 const responses = {};
@@ -159,11 +160,11 @@ server.on("error", (e) => {
   process.exit(1);
 });
 server.listen(PORT, HOST, async () => {
-  console.log(banner(...(await Promise.all([checkLogin(), checkGeminiLogin()]))));
+  console.log(banner(...(await Promise.all([checkLogin(), checkGeminiLogin(), checkCodexLogin()]))));
 });
 
 // What to paste into your app, and anything that will stop requests working.
-function banner(login, gemini) {
+function banner(login, gemini, codex) {
   const local = ["0.0.0.0", "::"].includes(HOST) ? "127.0.0.1" : HOST.includes(":") ? `[${HOST}]` : HOST;
   const url = `http://${local}:${PORT}`;
   const lines = [`cli-bridge listening on ${url}`];
@@ -190,6 +191,18 @@ function banner(login, gemini) {
     lines.push("  ⚠ The Antigravity CLI isn't signed in, so gemini-* models will fail. Run `agy` once to sign in.");
   } else if (gemini) {
     lines.push(`  Gemini via the Antigravity CLI: ${gemini.models.join(", ") || "gemini"}`);
+  }
+
+  // OpenAI Codex is optional too.
+  if (codex?.missing) {
+    lines.push(`  OpenAI: optional. Install the Codex CLI ("${CODEX_CLI}") to use codex / codex/* models too.`);
+  } else if (codex && !codex.loggedIn) {
+    lines.push("  ⚠ The Codex CLI isn't signed in, so codex models will fail. Run `codex login` once to sign in.");
+  } else if (codex) {
+    lines.push(`  OpenAI via the Codex CLI: ${codex.models.join(", ") || "codex"}`);
+    if (codex.authMethod === "api_key") {
+      lines.push("  ⚠ The Codex CLI is using an API key, so requests are billed per token, not to your ChatGPT plan.");
+    }
   }
 
   lines.push(
