@@ -12,31 +12,35 @@ const SERVER = fileURLToPath(new URL("../server.mjs", import.meta.url));
 export const KEY = "test-key";
 
 export function useServer(port, env = {}) {
-  const base = `http://127.0.0.1:${port}`;
   let server;
-  before(async () => {
-    chmodSync(FAKE, 0o755);
-    chmodSync(FAKE_AGY, 0o755);
-    chmodSync(FAKE_CODEX, 0o755);
-    server = spawn(process.execPath, [SERVER], {
-      cwd: tmpdir(), // so a developer's own .env isn't picked up
-      env: { ...process.env, PORT: String(port), API_KEY: KEY, CLAUDE_CLI: FAKE, AGY_CLI: FAKE_AGY, CODEX_CLI: FAKE_CODEX, DEFAULT_MODEL: "sonnet", TIMEOUT_SECONDS: "2", ...env },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    await new Promise((resolve, reject) => {
-      server.stdout.on("data", (d) => d.toString().includes("listening") && resolve());
-      server.on("exit", (code) => reject(new Error(`server exited ${code}`)));
-    });
-  });
-  after(() => server.kill());
+  before(async () => { server = await startServer(port, env); });
+  after(() => server.stop());
+  return { base: `http://127.0.0.1:${port}`, post: (...args) => server.post(...args) };
+}
 
+// Starts a server now (for tests that need one with different settings);
+// call stop() when done.
+export async function startServer(port, env = {}) {
+  const base = `http://127.0.0.1:${port}`;
+  chmodSync(FAKE, 0o755);
+  chmodSync(FAKE_AGY, 0o755);
+  chmodSync(FAKE_CODEX, 0o755);
+  const server = spawn(process.execPath, [SERVER], {
+    cwd: tmpdir(), // so a developer's own .env isn't picked up
+    env: { ...process.env, PORT: String(port), API_KEY: KEY, CLAUDE_CLI: FAKE, AGY_CLI: FAKE_AGY, CODEX_CLI: FAKE_CODEX, DEFAULT_MODEL: "sonnet", TIMEOUT_SECONDS: "2", ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  await new Promise((resolve, reject) => {
+    server.stdout.on("data", (d) => d.toString().includes("listening") && resolve());
+    server.on("exit", (code) => reject(new Error(`server exited ${code}`)));
+  });
   const post = (path, body, headers = {}) =>
     fetch(base + path, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${KEY}`, ...headers },
       body: JSON.stringify(body),
     });
-  return { base, post };
+  return { base, post, stop: () => server.kill() };
 }
 
 // Starts a server just to read what it prints at startup, then stops it.

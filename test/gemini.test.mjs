@@ -42,11 +42,11 @@ test("gemini-* models run agy in a sandbox, with the system prompt in the messag
   assert.match(prompt, /<instructions>\nBe terse\.\n<\/instructions>\n\nhello$/);
 });
 
-test("model names: gemini-* names go to agy as-is, \"gemini\" lets agy choose, others still go to Claude", async () => {
+test("model names: gemini-* names go to agy as-is, \"gemini\" lets agy choose, Claude names still go to Claude", async () => {
   assert.match(await replyOf(await chat({ model: "Gemini-9-Flash-High", messages: user("x") })), /model=gemini-9-flash-high /);
   assert.match(await replyOf(await chat({ model: "gemini", messages: user("x") })), /model=gemini-default /);
   assert.ok(!lastCall().args.includes("--model"));
-  assert.match(await replyOf(await chat({ model: "gpt-4o-mini", messages: user("x") })), /model=haiku /);
+  assert.match(await replyOf(await chat({ model: "haiku", messages: user("x") })), /model=haiku /);
 });
 
 test("effort and web search pass through; mcp_servers and max_turns are refused", async () => {

@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { strictSchema } from "../lib/codex.mjs";
-import { KEY, PNG, parseSSE, startupMessage, useServer } from "./helpers.mjs";
+import { KEY, PNG, parseSSE, startServer, startupMessage, useServer } from "./helpers.mjs";
 
 const LOG = path.join(tmpdir(), `fake-codex-${process.pid}.log`);
 writeFileSync(LOG, "");
@@ -55,13 +55,13 @@ test("codex/* models run codex exec in a read-only sandbox, stripping OPENAI_* e
   assert.match(prompt, /<instructions>\nBe terse\.\n<\/instructions>\n\nhello$/);
 });
 
-test("model routing: codex, codex/*, openai/*, *-codex go to Codex; gpt-4o/o3 still map to Claude", async () => {
+test("model routing: codex, codex/*, openai/*, *-codex, gpt-*, o3 all go to Codex, never to Claude", async () => {
   assert.match(await replyOf(await chat({ model: "codex", messages: user("x") })), /model=gpt-5\.4-default /);
   assert.ok(!lastCall().args.includes("--model"));
   assert.match(await replyOf(await chat({ model: "openai/gpt-5.4-mini", messages: user("x") })), /model=gpt-5\.4-mini /);
   assert.match(await replyOf(await chat({ model: "gpt-5.3-codex", messages: user("x") })), /model=gpt-5\.3-codex /);
-  assert.match(await replyOf(await chat({ model: "gpt-4o-mini", messages: user("x") })), /model=haiku /);
-  assert.match(await replyOf(await chat({ model: "o3", messages: user("x") })), /model=opus /);
+  assert.match(await replyOf(await chat({ model: "gpt-4o-mini", messages: user("x") })), /model=gpt-4o-mini /);
+  assert.match(await replyOf(await chat({ model: "o3", messages: user("x") })), /model=o3 /);
 });
 
 test("effort (max -> xhigh), web search toggle, max_tokens warning; mcp_servers and max_turns refused", async () => {
@@ -172,4 +172,31 @@ test("errors: signed out -> 503, quota -> 429, forbidden -> 403, unknown model -
 test("streaming: a mid-stream failure ends with an error chunk", async () => {
   const events = parseSSE(await (await chat({ stream: true, messages: user("FAIL_MIDSTREAM") })).text());
   assert.match(events.at(-1).data.error.message, /codex CLI exited without a result/);
+});
+
+test("no fallback: OpenAI models with Codex signed out or not installed get a clear 503, never Claude", async () => {
+  for (const [port, env, pattern, type] of [
+    [18807, { FAKE_CODEX_LOGGED_OUT: "1" }, /OpenAI models aren't available: the CLI isn't signed in — run `codex login` on the host/, "authentication_error"],
+    [18808, { CODEX_CLI: "/nonexistent/codex" }, /OpenAI models aren't available: "\/nonexistent\/codex" isn't installed on the host/, "server_error"],
+  ]) {
+    const server = await startServer(port, env);
+    try {
+      for (const model of ["gpt-4o", "o3", "codex", "openai/gpt-5.4"]) {
+        const r = await server.post("/v1/chat/completions", { model, messages: user("x") });
+        assert.equal(r.status, 503, model);
+        const j = await r.json();
+        assert.match(j.error.message, pattern);
+        assert.equal(j.error.type, type);
+      }
+      const stream = await server.post("/v1/chat/completions", { model: "gpt-4o", stream: true, messages: user("x") });
+      assert.equal(stream.status, 503);
+      const anthropic = await server.post("/v1/messages", { model: "gpt-4o", max_tokens: 10, messages: user("x") }, { "anthropic-version": "2023-06-01" });
+      assert.equal(anthropic.status, 503);
+      assert.match((await anthropic.json()).error.message, pattern);
+      // Claude still works on the same server.
+      assert.equal((await server.post("/ask", { prompt: "hi", model: "haiku" })).status, 200);
+    } finally {
+      server.stop();
+    }
+  }
 });

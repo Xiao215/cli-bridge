@@ -13,7 +13,7 @@ const WEATHER = {
 };
 
 test("OpenAI response shape, system prompt, usage", async () => {
-  const r = await chat({ model: "gpt-4o", messages: [{ role: "system", content: "Be terse." }, ...user("hello")] });
+  const r = await chat({ model: "sonnet", messages: [{ role: "system", content: "Be terse." }, ...user("hello")] });
   assert.equal(r.status, 200);
   const j = await r.json();
   assert.equal(j.object, "chat.completion");

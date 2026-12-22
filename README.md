@@ -178,7 +178,7 @@ agy is a coding agent, not a bare model, so a few things differ from Claude:
 
 With the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`) installed and
 signed in with your ChatGPT account, requests whose model is `codex`, `codex/<model>`,
-`openai/<model>`, or `*-codex` run through `codex exec` instead of Claude:
+`openai/<model>`, `*-codex`, or an OpenAI model name (`gpt-*`, `o3`, …) run through `codex exec`:
 
 ```bash
 npm install -g @openai/codex
@@ -186,10 +186,10 @@ codex login    # once: sign in with your ChatGPT account in the browser
 ```
 
 Use `codex` to let Codex pick its default model, or name one explicitly (e.g.
-`codex/gpt-5.4`, `openai/gpt-5.4-mini`, `gpt-5.3-codex`). Unprefixed OpenAI names like
-`gpt-4o`, `gpt-4o-mini`, and `o3` still map to Claude by default so existing tools work
-without Codex installed; use `MODEL_ALIASES` (e.g. `gpt-4o=codex/gpt-5.4`) if you want
-them routed to Codex instead.
+`codex/gpt-5.4`, `openai/gpt-5.4-mini`, `gpt-5.3-codex`, `gpt-4o`, `o3`). OpenAI names are
+never handed to Claude: if the Codex CLI isn't installed or signed in, those requests fail
+with a `503` that says so. To send an OpenAI name to another model on purpose, map it with
+`MODEL_ALIASES` (e.g. `gpt-4o=sonnet`).
 
 A few things differ from Claude:
 
@@ -364,8 +364,8 @@ server is where you decide how much of your data an agent can reach.
 |---|---|---|
 | `PORT` / `HOST` | `8787` / `127.0.0.1` | Keep localhost unless you set `API_KEY` |
 | `API_KEY` | none | Required as `Authorization: Bearer …` or `x-api-key` when set. Required to bind beyond localhost |
-| `DEFAULT_MODEL` | `sonnet` | Used when a model name doesn't map to Claude (e.g. `gpt-4o`) |
-| `MODEL_ALIASES` | none | Your own names, e.g. `gpt-4o-mini=haiku,gpt-4o=sonnet` |
+| `DEFAULT_MODEL` | `sonnet` | Used when a request doesn't name a model |
+| `MODEL_ALIASES` | none | Your own names, e.g. `gpt-4o-mini=haiku,gpt-4o=sonnet` (these win over the built-in routing) |
 | `TOOLS` | none | e.g. `WebSearch,WebFetch` to let Claude search the web. Files and shell are never enabled. |
 | `EFFORT` | CLI default | `low` … `max` thinking effort |
 | `THINKING_SUMMARIES` | on | Return summaries of Claude's thinking as `reasoning_content`; `0` to turn off |
@@ -377,14 +377,15 @@ server is where you decide how much of your data an agent can reach.
 | `ALLOWED_ORIGINS` | none | Requests carrying a browser `Origin` are refused unless listed, so a web page can't spend your subscription |
 | `CLAUDE_CLI` | `claude` | Full path, if it isn't on `PATH` |
 | `AGY_CLI` | `agy` | The Antigravity CLI, for `gemini-*` models. Full path if it isn't on `PATH` (e.g. `~/.local/bin/agy` under a background service) |
-| `CODEX_CLI` | `codex` | The OpenAI Codex CLI, for `codex`, `codex/*`, `openai/*`, and `*-codex` models. Full path if it isn't on `PATH` |
+| `CODEX_CLI` | `codex` | The OpenAI Codex CLI, for `codex`, `codex/*`, `openai/*`, `*-codex`, `gpt-*`, and `o1`/`o3`/`o4-*` models. Full path if it isn't on `PATH` |
 | `CODEX_MODELS` | none | Extra Codex model ids (comma-separated) to advertise in `GET /v1/models` alongside `codex` |
 
-Names starting with `gemini` go to Gemini unchanged (an alias can point at one too, e.g.
-`gpt-4o=gemini-3.8-flash-high`). Without your own aliases, names that don't mention a
-Claude model are mapped by size:
-`*-mini`, `*-nano`, `*-flash`, `*-lite` → haiku. `o1`/`o3`-style, `*-pro` and `*-large` → opus.
-Everything else → `DEFAULT_MODEL`.
+Each model name goes to exactly one CLI, with no fallback between them: Claude names
+(`haiku`, `sonnet`, `opus`, `fable`, `claude-*`) to Claude Code, `gemini*` to the Antigravity
+CLI, and OpenAI names (`codex`, `codex/*`, `openai/*`, `*-codex`, `gpt-*`, `o3`…) to the Codex
+CLI. If that CLI isn't installed or signed in, the request fails with a `503` saying which
+one and how to fix it. Any other name is refused with a `404` unless you map it with
+`MODEL_ALIASES` (an alias can point at any backend, e.g. `gpt-4o=gemini-3.8-flash-high`).
 
 To reach it from your other devices, keep `HOST=127.0.0.1` and use something like
 Tailscale, or set `HOST=0.0.0.0` with a strong `API_KEY` on a trusted network only.
@@ -435,6 +436,9 @@ For data that must never leave your machine, point your app at a local model ins
 | `503` … "run `claude` then /login" | The CLI is signed out. Run `claude`, type `/login`, then `/exit`. |
 | `429` | You've reached your plan's usage window. Check `/stats` → `plan.windows` for when it resets. |
 | `503` … "run `agy` on the host to sign in" | The Antigravity CLI is signed out. Run `agy` and sign in. |
+| `503` … "run `codex login` on the host" | The Codex CLI is signed out, so OpenAI models (`gpt-*`, `codex`, …) can't run. Run `codex login`. |
+| `503` … "isn't installed on the host" | The CLI for that model's provider isn't installed (or isn't on `PATH`). Install it or set `CLAUDE_CLI` / `AGY_CLI` / `CODEX_CLI`. |
+| `404` "The model … does not exist here" | No CLI serves that name. Use a Claude, Gemini, or OpenAI model name, or map yours with `MODEL_ALIASES`. |
 | `502` "Gemini tried to use RunCommand…" | Gemini tried a command that needs permission, which headless mode denies. Retry, or reword the request so it doesn't need one. |
 | `Could not run "claude"` | `claude` isn't on `PATH` for this process (common under a background service). Set `CLAUDE_CLI` to the output of `which claude`, or rerun `npm run install-service`. |
 | `403` "Requests from web pages" | Calls from a browser page are blocked by default. Add the page's origin to `ALLOWED_ORIGINS` if you mean it. |

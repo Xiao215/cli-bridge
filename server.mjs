@@ -13,9 +13,9 @@ import { timingSafeEqual } from "node:crypto";
 import {
   AGY_CLI, ALLOWED_ORIGINS, API_KEY, CLAUDE_CLI, CODEX_CLI, DEFAULT_MODEL, DEFAULT_SYSTEM, HOST, MAX_CONCURRENT, MODELS, PORT, TOOLS,
 } from "./lib/config.mjs";
-import { checkLogin, effortOf, maxTurnsOf, resolveModel, toolServers } from "./lib/claude.mjs";
+import { checkLogin, effortOf, maxTurnsOf, toolServers } from "./lib/claude.mjs";
 import { liveStats, modelOf, outputOf, stats, usageOf } from "./lib/cli.mjs";
-import { isCodex, isGemini, modelOwner, runModel } from "./lib/backends.mjs";
+import { isCodex, isGemini, modelOwner, resolveModel, runModel } from "./lib/backends.mjs";
 import { checkCodexLogin, codexModels } from "./lib/codex.mjs";
 import { checkGeminiLogin, geminiModels } from "./lib/gemini.mjs";
 import { anthropicErrorType, messages } from "./lib/anthropic.mjs";

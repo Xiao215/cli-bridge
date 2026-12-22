@@ -56,14 +56,22 @@ test("Claude Code always uses the claude.ai login: ANTHROPIC_* variables aren't 
   assert.match(j.reply, /anthropic_env=\[\]/);
 });
 
-test("model names: Claude names pass through, others are mapped, MODEL_ALIASES win", async () => {
+test("model names: Claude names pass through, MODEL_ALIASES win, unknown names are refused (no fallback)", async () => {
   const modelOf = async (model) => /model=(\S+)/.exec((await (await chat({ model })).json()).choices[0].message.content)[1];
   assert.equal(await modelOf("claude-haiku-4-5"), "claude-haiku-4-5");
   assert.equal(await modelOf("haiku"), "haiku");
-  assert.equal(await modelOf("gpt-4o"), "sonnet");
-  assert.equal(await modelOf("gpt-4o-mini"), "haiku");
-  assert.equal(await modelOf("o3"), "opus");
+  assert.equal(await modelOf(undefined), "sonnet"); // no model named: DEFAULT_MODEL
   assert.equal(await modelOf("my-model"), "opus");
+  for (const model of ["llama-3", "mistral-large", "some-mini"]) {
+    const r = await chat({ model });
+    assert.equal(r.status, 404);
+    const j = await r.json();
+    assert.equal(j.error.type, "not_found_error");
+    assert.match(j.error.message, new RegExp(`The model "${model}" does not exist here`));
+  }
+  const anthropic = await post("/v1/messages", { model: "llama-3", max_tokens: 10, messages: [{ role: "user", content: "x" }] }, { "anthropic-version": "2023-06-01" });
+  assert.equal(anthropic.status, 404);
+  assert.equal((await anthropic.json()).error.type, "not_found_error");
 });
 
 test("errors: signed-out CLI -> 503, usage limit -> 429, timeout -> 504, bad input -> 400", async () => {
