@@ -1,14 +1,19 @@
 // Gemini models, through the Antigravity CLI (test/fake-agy.mjs).
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { KEY, PNG, parseSSE, startupMessage, useServer } from "./helpers.mjs";
 
 const LOG = path.join(tmpdir(), `fake-agy-${process.pid}.log`);
 writeFileSync(LOG, "");
-const { base, post } = useServer(18793, { FAKE_AGY_LOG: LOG });
+const HOME = mkdtempSync(path.join(tmpdir(), "fake-agy-home-"));
+const HISTORY = path.join(HOME, ".gemini", "antigravity-cli", "conversations");
+mkdirSync(HISTORY, { recursive: true });
+writeFileSync(path.join(HISTORY, "your-own-session.db"), "");
+const { base, post } = useServer(18793, { FAKE_AGY_LOG: LOG, HOME, FAKE_AGY_HISTORY: HISTORY });
+after(() => rmSync(HOME, { recursive: true, force: true }));
 const chat = (body) => post("/v1/chat/completions", { model: "gemini-9-flash-high", ...body });
 const user = (content) => [{ role: "user", content }];
 const replyOf = async (r) => (await r.json()).choices[0].message.content;
@@ -75,6 +80,19 @@ test("images and PDFs are saved in the request's folder, then removed", async ()
   const root = path.join(tmpdir(), "cli-bridge-gemini");
   assert.ok(!existsSync(root) || readdirSync(root).length === 0);
 });
+
+for (const [outcome, content, status] of [
+  ["a reply", "hello", 200],
+  ["a quota error", "FAIL_QUOTA", 429],
+  ["a crash without a result", "FAIL_MIDSTREAM", 502],
+  ["a timeout", "SLOW", 504],
+]) {
+  test(`agy's database for the request is deleted after ${outcome}, and other sessions' are kept`, async () => {
+    assert.equal((await chat({ messages: user(content) })).status, status);
+
+    assert.deepEqual(readdirSync(HISTORY), ["your-own-session.db"]);
+  });
+}
 
 test("tool calls: Gemini replies with them as JSON, not through StructuredOutput", async () => {
   const j = await (await chat({ messages: user("CALL_TOOL weather?"), tools: [WEATHER] })).json();

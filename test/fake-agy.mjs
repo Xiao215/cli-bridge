@@ -2,7 +2,9 @@
 // Stand-in for the Antigravity CLI (`agy`) so tests run offline and don't use
 // your limits. Echoes back what it received; magic words in the prompt trigger
 // failure modes.
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
 const args = process.argv.slice(2);
 if (args[0] === "models") {
@@ -19,12 +21,14 @@ const prompt = input.message.content;
 const model = opt("--model") ?? "gemini-default";
 const schema = opt("--json-schema") && JSON.parse(opt("--json-schema"));
 const out = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
-const conversation_id = "conv-1";
+const conversation_id = randomUUID();
 const usage = { input_tokens: 12, output_tokens: 7, thinking_tokens: 0, cache_read_tokens: 2, total_tokens: 19 };
 const result = (fields) => out({ event: "result", result: { conversation_id, num_turns: 1, duration_seconds: 0.5, usage, ...fields } });
 
 if (process.env.FAKE_AGY_LOG) appendFileSync(process.env.FAKE_AGY_LOG, JSON.stringify({ args, prompt }) + "\n");
-if (prompt.includes("SLOW")) await new Promise((r) => setTimeout(r, 5000));
+if (process.env.FAKE_AGY_HISTORY) {
+  for (const suffix of ["", "-wal", "-shm"]) writeFileSync(path.join(process.env.FAKE_AGY_HISTORY, `${conversation_id}.db${suffix}`), "");
+}
 const fail = (error) => {
   process.stderr.write(`Error: ${error}\n`);
   result({ status: "ERROR", response: "", error });
@@ -36,6 +40,7 @@ if (model === "gemini-nope") fail(`invalid model selection (--model "${model}" -
 
 out({ event: "init", conversation_id, init: { model, cwd: process.cwd(), tools: ["run_command", "view_file"], permission_mode: "request-review" } });
 out({ event: "step_update", step_update: { conversation_id, step_index: 0, state: "DONE", step_type: "user_input" } });
+if (prompt.includes("SLOW")) await new Promise((r) => setTimeout(r, 5000));
 
 if (prompt.includes("TRY_COMMAND")) {
   out({ event: "step_update", step_update: { conversation_id, step_index: 1, state: "ERROR", step_type: "tool", tool_name: "run_command" } });

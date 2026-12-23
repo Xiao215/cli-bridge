@@ -172,7 +172,9 @@ agy is a coding agent, not a bare model, so a few things differ from Claude:
 - Tool calling, structured JSON, images, PDFs, streaming and effort work. `mcp_servers` and
   `max_turns` are refused (HTTP 400).
 - agy keeps a history of every conversation in `~/.gemini/antigravity-cli`, as it does for
-  your own sessions. There's no flag to turn that off.
+  your own sessions, and has no flag to turn that off. cli-bridge deletes each request's
+  database (about 0.5 MB) afterwards, so you can't resume it in agy; the readable transcript
+  stays in `brain/<conversation id>`.
 
 ## OpenAI / Codex (optional)
 
