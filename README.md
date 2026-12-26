@@ -132,6 +132,49 @@ export ANTHROPIC_BASE_URL=http://127.0.0.1:8787 ANTHROPIC_API_KEY=unused
 (This doesn't affect cli-bridge itself: the `claude` it runs always uses your claude.ai
 login and never sees these variables.)
 
+### OpenCode: a coding agent with your choice of model
+
+[OpenCode](https://opencode.ai) is a terminal coding agent, much like Claude Code. It reads
+and edits files and runs commands on the machine you start it on; cli-bridge only answers
+its model requests. Install it with `npm install -g opencode-ai`, then put this in
+`~/.config/opencode/opencode.json` (or `opencode.json` in one project):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "bridge": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "cli-bridge",
+      "options": {
+        "baseURL": "http://127.0.0.1:8787/v1",
+        "apiKey": "unused"
+      },
+      "models": { "haiku": {}, "sonnet": {}, "opus": {}, "codex": {}, "gemini": {} }
+    }
+  },
+  "model": "bridge/sonnet"
+}
+```
+
+Run `opencode` in your project and switch models with `/models`. List only the models whose
+CLI you've set up; `GET /v1/models` shows the names. If you set `API_KEY`, use it as `apiKey`
+(`"{env:CLI_BRIDGE_KEY}"` reads it from an environment variable instead). Claude gets
+OpenCode's tools as real tools; Gemini and Codex get them described in the prompt, so expect
+those to be less reliable at long agent tasks.
+
+**With cli-bridge on another machine**, such as a Raspberry Pi, set `API_KEY` there, keep
+`HOST=127.0.0.1`, and share the port inside your own [Tailscale](https://tailscale.com/)
+network:
+
+```bash
+tailscale serve --bg 8787
+```
+
+Then use `https://<machine>.<tailnet>.ts.net/v1` as the `baseURL`. Your files stay on the
+machine running OpenCode, though what the agent reads is sent to the model as usual. Use
+`serve`, not `funnel`, which would put it on the public internet.
+
 ## Gemini (optional)
 
 With the [Antigravity CLI](https://antigravity.google/docs/cli/install/) (`agy`) installed
