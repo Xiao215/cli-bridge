@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { KEY, startupMessage, useServer } from "./helpers.mjs";
+import { KEY, startServer, startupMessage, useServer } from "./helpers.mjs";
 
 const LOG = path.join(tmpdir(), `fake-claude-${process.pid}.log`);
 writeFileSync(LOG, "");
@@ -164,4 +164,40 @@ test("requests from web pages are refused (no browser can spend your subscriptio
     body: JSON.stringify({ prompt: "hi" }),
   });
   assert.equal(plain.status, 415);
+  const preflight = await fetch(`${base}/v1/models`, { method: "OPTIONS", headers: { Origin: "https://evil.example.com" } });
+  assert.equal(preflight.status, 403);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+});
+
+test("an origin in ALLOWED_ORIGINS can call it from a page, with the key", async () => {
+  const Origin = "tauri://localhost";
+  const server = await startServer(18809, { ALLOWED_ORIGINS: `http://localhost:5173,${Origin}` });
+  try {
+    const allowed = (res) => assert.equal(res.headers.get("access-control-allow-origin"), Origin);
+
+    const preflight = await fetch(`${server.base}/v1/chat/completions`, {
+      method: "OPTIONS",
+      headers: { Origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type,x-stainless-lang" },
+    });
+    assert.equal(preflight.status, 204);
+    allowed(preflight);
+    assert.match(preflight.headers.get("access-control-allow-methods"), /POST/);
+    assert.equal(preflight.headers.get("access-control-allow-headers"), "authorization,content-type,x-stainless-lang");
+
+    const noKey = await fetch(`${server.base}/v1/models`, { headers: { Origin } });
+    assert.equal(noKey.status, 401);
+    allowed(noKey); // or the page couldn't read why it failed
+
+    const body = { model: "haiku", messages: [{ role: "user", content: "hi" }] };
+    for (const stream of [false, true]) {
+      const reply = await server.post("/v1/chat/completions", { ...body, stream }, { Origin });
+      assert.equal(reply.status, 200);
+      allowed(reply);
+      await reply.text();
+    }
+    const other = await server.post("/v1/chat/completions", body, { Origin: "https://evil.example.com" });
+    assert.equal(other.status, 403);
+  } finally {
+    server.stop();
+  }
 });

@@ -134,6 +134,19 @@ const server = http.createServer(async (req, res) => {
     if (origin && !ALLOWED_ORIGINS.has(origin)) {
       throw new HttpError(403, `Requests from web pages (${origin}) are refused; add it to ALLOWED_ORIGINS to allow`, "permission_error");
     }
+    if (origin) {
+      // Lets the page read every reply, errors included. The preflight a browser sends
+      // first never carries the API key, so it's answered before the key is checked.
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      if (req.method === "OPTIONS") {
+        return void res.writeHead(204, {
+          "Access-Control-Allow-Methods": "GET, POST, DELETE",
+          "Access-Control-Allow-Headers": req.headers["access-control-request-headers"] || "authorization, x-api-key, content-type",
+          "Access-Control-Max-Age": "600",
+        }).end();
+      }
+    }
     if (req.method === "POST" && !/^application\/json\b/i.test(req.headers["content-type"] || "")) {
       throw new HttpError(415, "Content-Type must be application/json");
     }

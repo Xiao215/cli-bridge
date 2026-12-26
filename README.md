@@ -376,7 +376,7 @@ server is where you decide how much of your data an agent can reach.
 | `NATIVE_TOOLS` | on | Your tools as real tools for Claude; `0` to describe them in the system prompt instead |
 | `PAUSE_SECONDS` | `300` | How long a process waits for your tool results |
 | `MAX_PAUSED` | `4` | How many processes may wait for tool results at once |
-| `ALLOWED_ORIGINS` | none | Requests carrying a browser `Origin` are refused unless listed, so a web page can't spend your subscription |
+| `ALLOWED_ORIGINS` | none | Requests carrying a browser `Origin` are refused unless listed, so a web page can't spend your subscription. Comma-separated, e.g. `http://localhost:5173,tauri://localhost` (the second is any Tauri desktop app). Listed origins get CORS headers and still need `API_KEY` when it's set |
 | `CLAUDE_CLI` | `claude` | Full path, if it isn't on `PATH` |
 | `AGY_CLI` | `agy` | The Antigravity CLI, for `gemini-*` models. Full path if it isn't on `PATH` (e.g. `~/.local/bin/agy` under a background service) |
 | `CODEX_CLI` | `codex` | The OpenAI Codex CLI, for `codex`, `codex/*`, `openai/*`, `*-codex`, `gpt-*`, and `o1`/`o3`/`o4-*` models. Full path if it isn't on `PATH` |
@@ -443,7 +443,7 @@ For data that must never leave your machine, point your app at a local model ins
 | `404` "The model … does not exist here" | No CLI serves that name. Use a Claude, Gemini, or OpenAI model name, or map yours with `MODEL_ALIASES`. |
 | `502` "Gemini tried to use RunCommand…" | Gemini tried a command that needs permission, which headless mode denies. Retry, or reword the request so it doesn't need one. |
 | `Could not run "claude"` | `claude` isn't on `PATH` for this process (common under a background service). Set `CLAUDE_CLI` to the output of `which claude`, or rerun `npm run install-service`. |
-| `403` "Requests from web pages" | Calls from a browser page are blocked by default. Add the page's origin to `ALLOWED_ORIGINS` if you mean it. |
+| `403` "Requests from web pages" | Calls from a browser page or a desktop app's window are blocked by default. Add the origin the message names to `ALLOWED_ORIGINS` if you mean it. |
 | `504` | The request took longer than `TIMEOUT_SECONDS`. |
 | "Port 8787 is already in use" | It's already running (maybe as the background service), or set `PORT`. |
 
