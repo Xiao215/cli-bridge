@@ -144,6 +144,38 @@ export ANTHROPIC_BASE_URL=http://127.0.0.1:8787 ANTHROPIC_API_KEY=unused
 
 `cli-bridge` strips these variables before spawning `claude` and `codex`, so the underlying CLIs stay on your subscription login and never loop back into the bridge.
 
+### OpenCode
+
+[OpenCode](https://opencode.ai) is a terminal coding agent that reads/edits files and runs commands locally while `cli-bridge` answers its model requests. Install it with `npm install -g opencode-ai`, then save this to `~/.config/opencode/opencode.json` (or `opencode.json` in a project):
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "bridge": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "cli-bridge",
+      "options": {
+        "baseURL": "http://127.0.0.1:8787/v1",
+        "apiKey": "unused"
+      },
+      "models": { "haiku": {}, "sonnet": {}, "opus": {}, "codex": {}, "gemini": {} }
+    }
+  },
+  "model": "bridge/sonnet"
+}
+```
+
+Run `opencode` in your project and switch models with `/models`. List only the models whose CLI you've set up (`GET /v1/models` shows available names). If `API_KEY` is set, pass it in `apiKey` (or use `"{env:CLI_BRIDGE_KEY}"` to read it from an environment variable). Claude receives OpenCode's tools natively; Gemini and Codex receive them described in the prompt, so they may be less reliable on long agent tasks.
+
+**Running `cli-bridge` on another machine** (such as a Raspberry Pi): set `API_KEY` there, keep `HOST=127.0.0.1`, and expose the port privately on your [Tailscale](https://tailscale.com/) network:
+
+```bash
+tailscale serve --bg 8787
+```
+
+Then set `baseURL` to `https://<machine>.<tailnet>.ts.net/v1`. Your files remain on the machine running OpenCode, though what the agent reads is sent to the model as usual. Use `serve`, never `funnel` (which exposes the port to the public internet).
+
 ---
 
 ## Providers & Model Routing
