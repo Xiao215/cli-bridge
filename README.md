@@ -1,118 +1,131 @@
 # cli-bridge
 
-Use **Claude Code** from your own scripts and tools. A small local server speaks the
-**OpenAI** and **Anthropic** API formats, so code that already talks to either one
-switches over by changing its base URL. Requests run on your Claude Pro/Max
-subscription.
+Use **Claude**, **OpenAI (Codex)**, and **Gemini** from your own scripts and tools through local **OpenAI**- and **Anthropic**-compatible HTTP APIs. Existing code switches over by changing only its base URL.
 
-```
-your script ──HTTP──▶ cli-bridge (localhost:8787) ──▶ `claude` CLI (signed in as you) ──▶ Claude
+```text
+your script / SDK ──HTTP──▶ cli-bridge (127.0.0.1:8787) ──▶ claude  (Claude Code)
+                                                        ├──▶ codex   (OpenAI Codex CLI)
+                                                        └──▶ agy     (Antigravity CLI / Gemini)
 ```
 
-Each request runs the official, unmodified `claude` CLI on your machine. No
-dependencies: just Node 22+ and Claude Code. Optionally, `gemini-*` models run on your
-Google account the same way, through the official Antigravity CLI (see [Gemini](#gemini-optional)).
+Every request runs an official, unmodified CLI signed in on your machine. **Zero runtime dependencies** — just Node.js 22+ and whichever CLI(s) you use.
 
 ```bash
-$ curl -s localhost:8787/ask -H 'Content-Type: application/json' \
-    -d '{"prompt": "Explain compound interest in one sentence", "model": "haiku"}'
-{"reply":"Compound interest is interest earned on both your original money and the interest it has already earned.","model":"claude-haiku-4-5-20251001", ...}
+curl -s http://127.0.0.1:8787/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt": "Explain compound interest in one sentence", "model": "haiku"}'
 ```
 
-## Personal use only
+```json
+{"reply":"Compound interest is interest earned on both your original principal and the interest it has already accumulated.","model":"claude-haiku-4-5-20251001","usage":{"prompt_tokens":15,"completion_tokens":20,"total_tokens":35},"duration_ms":2410}
+```
 
-Your Pro/Max plan is for **you**. This is for your own scripts and projects that only
-you use. Don't put it on the internet, share it, or connect apps that serve other
-people. Routing other users' requests through your subscription breaks Anthropic's
-terms and puts your account at risk. For anything with real users, get an API key from
-[Claude Console](https://platform.claude.com/) instead. Your app code stays the same:
-point it at Anthropic's API rather than at this service.
+> [!IMPORTANT]
+> **Personal use only.** Your Claude, ChatGPT, and Google AI subscriptions are for **you**. Use `cli-bridge` only for your own local scripts and personal tools — don't expose it to the internet, share it, or back apps that serve other users. Routing other people's traffic through a personal plan violates provider terms and puts your account at risk. For multi-user apps, use official API keys directly; your client code stays identical.
 
-## What it supports
+---
 
-- **OpenAI** `POST /v1/chat/completions` and **Anthropic** `POST /v1/messages`, plus a
-  minimal `POST /ask`
-- Streaming (server-sent events, in each API's own event format)
-- **Tool / function calling**: `tools`, `tool_choice`, tool results sent back in history.
-  Claude gets your tools as real tools, not as a description
-- `max_tokens`, with `finish_reason: "length"` / `stop_reason: "max_tokens"` when it's hit
-- Settings the CLIs can't apply (`temperature`, `stop`, `seed`, …) come back as warnings
-- **Images and PDFs** (base64 / `data:` URLs)
-- **Structured JSON output** validated against a JSON Schema
-- Thinking effort per request
-- Attaching your own local MCP tool servers, so Claude runs a whole agent loop
-- Model names mapped for you (`gpt-4o-mini` → haiku), or your own aliases
-- Optionally, Gemini models (`gemini-*`) through the Antigravity CLI, in the same API formats
-- `/stats`: tokens used since start, plus how much of your 5-hour and weekly plan
-  windows you've used
+## Contents
 
-## Setup
+- [Quick Start](#quick-start)
+- [Connect Your Apps](#connect-your-apps)
+- [Providers & Model Routing](#providers--model-routing)
+- [Features](#features)
+- [API Endpoints](#api-endpoints)
+- [Configuration](#configuration)
+- [Privacy & Limits](#privacy--limits)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
 
-You need [Node.js](https://nodejs.org/) 22+ and
-[Claude Code](https://docs.claude.com/en/docs/claude-code), signed in:
+---
+
+## Quick Start
+
+### 1. Prerequisites
+
+Install [Node.js 22+](https://nodejs.org/) and sign in to at least one supported CLI:
 
 ```bash
-claude            # once: type /login, finish in the browser, then /exit
+# Claude (default backend) — https://docs.claude.com/en/docs/claude-code
+claude          # type /login, finish in browser, then /exit
+
+# OpenAI / Codex (optional) — https://github.com/openai/codex
+npm install -g @openai/codex
+codex login     # sign in with your ChatGPT account
+
+# Gemini (optional) — https://antigravity.google/docs/cli/install/
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+agy             # sign in with your Google account, then quit
 ```
 
-Then:
+### 2. Start the Server
 
 ```bash
 git clone https://github.com/Xiao215/cli-bridge && cd cli-bridge
-cp .env.example .env    # optional: defaults are fine
+cp .env.example .env    # optional — defaults work out of the box
 npm start
 ```
 
-It prints the base URLs to paste into your app, and warns if Claude Code isn't
-installed or signed in:
+At startup, `cli-bridge` checks each CLI's sign-in status and prints the URLs for your apps:
 
-```
+```text
 cli-bridge listening on http://127.0.0.1:8787
   Signed in to Claude (max plan) as you@example.com
+  Gemini via the Antigravity CLI: gemini-3.8-flash-high, ...
+  OpenAI via the Codex CLI: codex
 
   OpenAI SDKs      base_url = http://127.0.0.1:8787/v1
   Anthropic SDKs   base_url = http://127.0.0.1:8787
   api_key          any value (no API_KEY set)
 ```
 
-To run it in the background and start it at login (macOS via launchd, Linux via a
-systemd user service):
+### 3. Run in the Background (optional)
+
+Install a login service (macOS `launchd` or Linux `systemd --user`; requires `claude` on `PATH` and automatically includes `codex` and `agy` if present):
 
 ```bash
-npm run install-service      # undo: npm run uninstall-service
+npm run install-service      # remove with: npm run uninstall-service
 ```
 
-Logs: `~/Library/Logs/cli-bridge.log` on macOS, `journalctl --user -u cli-bridge -f`
-on Linux. On Windows, `npm start` should work but is untested. WSL is the safer bet.
+- **macOS logs:** `tail -f ~/Library/Logs/cli-bridge.log`
+- **Linux logs:** `journalctl --user -u cli-bridge -f`
+- **Windows:** `npm start` should work but is untested; WSL is recommended.
 
-## Connect your apps
+---
 
-**OpenAI SDK (Python)**
+## Connect Your Apps
+
+### Python
 
 ```python
+# OpenAI SDK
 from openai import OpenAI
-client = OpenAI(base_url="http://127.0.0.1:8787/v1", api_key="unused")  # or your API_KEY
 
+client = OpenAI(base_url="http://127.0.0.1:8787/v1", api_key="unused")
 r = client.chat.completions.create(
-    model="sonnet",  # haiku | sonnet | opus | fable | claude-* id; others are mapped
-    messages=[{"role": "system", "content": "You are a finance assistant."},
-              {"role": "user", "content": "Summarize my spending: ..."}],
+    model="sonnet",  # or "haiku", "opus", "codex", "gpt-5.4", "gemini", ...
+    messages=[
+        {"role": "system", "content": "You are a concise assistant."},
+        {"role": "user", "content": "Summarize this data..."},
+    ],
 )
 print(r.choices[0].message.content)
 ```
 
-**Anthropic SDK (Python)**
-
 ```python
+# Anthropic SDK
 import anthropic
-client = anthropic.Anthropic(base_url="http://127.0.0.1:8787", api_key="unused")
 
-msg = client.messages.create(model="sonnet", max_tokens=1024,
-                             messages=[{"role": "user", "content": "Hello"}])
+client = anthropic.Anthropic(base_url="http://127.0.0.1:8787", api_key="unused")
+msg = client.messages.create(
+    model="sonnet",
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Hello"}],
+)
 print(msg.content[0].text)
 ```
 
-**JavaScript**
+### JavaScript / TypeScript
 
 ```js
 import OpenAI from "openai";
@@ -122,339 +135,227 @@ import Anthropic from "@anthropic-ai/sdk";
 const anthropic = new Anthropic({ baseURL: "http://127.0.0.1:8787", apiKey: "unused" });
 ```
 
-**No code change.** Many tools read these from the environment:
+### Environment Variables (no code changes)
 
 ```bash
 export OPENAI_BASE_URL=http://127.0.0.1:8787/v1 OPENAI_API_KEY=unused
 export ANTHROPIC_BASE_URL=http://127.0.0.1:8787 ANTHROPIC_API_KEY=unused
 ```
 
-(This doesn't affect cli-bridge itself: the `claude` it runs always uses your claude.ai
-login and never sees these variables.)
+`cli-bridge` strips these variables before spawning `claude` and `codex`, so the underlying CLIs stay on your subscription login and never loop back into the bridge.
 
-## Gemini (optional)
+---
 
-With the [Antigravity CLI](https://antigravity.google/docs/cli/install/) (`agy`) installed
-and signed in, any request whose model starts with `gemini` runs on your Google account
-instead of Claude, through the same endpoints:
+## Providers & Model Routing
 
-```bash
-curl -fsSL https://antigravity.google/cli/install.sh | bash
-agy            # once: sign in with your Google account in the browser, then quit
-```
+Every model name routes to **exactly one CLI**, with **no cross-provider fallback**:
 
-At startup cli-bridge lists the Gemini models your account has (`agy models` shows them
-too), e.g. `gemini-3.8-flash-high`. Use one of those names, or just `gemini` to let agy
-pick. They also appear in `GET /v1/models`.
+- If the model's CLI isn't installed or signed in, the request fails with **`503`** explaining how to fix it.
+- Unknown model names fail with **`404`**.
+- To intentionally map one name to another provider (e.g., for tools that hardcode OpenAI names), set `MODEL_ALIASES` in `.env` (for example `MODEL_ALIASES=gpt-4o-mini=haiku,gpt-4o=sonnet`). Aliases take precedence over built-in routing.
 
-```python
-r = client.chat.completions.create(model="gemini-3.8-flash-medium", messages=[...])
-```
+### Capability Comparison
 
-The same personal-use rule applies: your Google AI plan is for you. cli-bridge only runs
-the official, unmodified `agy` binary in its documented headless mode and never touches
-its sign-in. Google's terms forbid third-party tools that use Antigravity's sign-in
-directly, and Google hasn't said either way whether a local wrapper like this one is
-allowed. (The older Gemini CLI no longer accepts personal Google accounts, which is why
-this uses agy.)
+| | Claude (`claude`) | OpenAI (`codex`) | Gemini (`agy`) |
+|---|---|---|---|
+| **Model names** | `haiku`, `sonnet`, `opus`, `fable`, `claude-*` | `codex`, `codex/*`, `openai/*`, `*-codex`, `gpt-*`, `chatgpt-*`, `o1`/`o3`/`o4-*` | `gemini`, `gemini-*` |
+| **Streaming** | Yes | Yes | Yes |
+| **Tool calling** | Native via MCP (emulated when required) | Emulated (JSON schema) | Emulated (JSON schema) |
+| **Structured JSON** | Yes | Yes (strict-schema normalized) | Yes |
+| **Images & PDFs** | Native content blocks | `--image` + temp folder for PDFs | Temp folder (`--sandbox`) |
+| **`max_tokens`** | Enforced | Warns (uncapped) | Warns (uncapped) |
+| **Web search** | Per-request or `TOOLS` | Per-request (disabled by default) | Always reachable (prompt-guided) |
+| **Thinking summaries** | Yes | Yes | No |
+| **Effort levels** | `low`–`max` | `low`–`xhigh` (`max` → `xhigh`) | `low`–`max` |
+| **`mcp_servers` / `max_turns`** | Supported | Refused (`400`) | Refused (`400`) |
+| **Local session files** | None (`--no-session-persistence`) | None (`--ephemeral`) | DB deleted; transcript kept |
 
-agy is a coding agent, not a bare model, so a few things differ from Claude:
+### Provider Notes
 
-- Each request runs in its own empty folder with `--sandbox`: commands and file reads stay
-  inside that folder, and anything needing permission is denied (headless mode can't ask).
-  Images and PDFs are saved into that folder for Gemini to open, and the folder is deleted
-  afterwards.
-- agy has no system-prompt flag, so your system prompt goes at the top of the message,
-  after a short note telling Gemini to answer as a chat model. agy's own instructions still
-  apply, which adds roughly 12k input tokens to every request.
-- Gemini can always reach agy's web search. Without `web_search_options` (or a web search
-  tool, or `"web_search": true`), the message tells it not to use it, but nothing enforces that.
-- Tool calling, structured JSON, images, PDFs, streaming and effort work. `mcp_servers` and
-  `max_turns` are refused (HTTP 400).
-- agy keeps a history of every conversation in `~/.gemini/antigravity-cli`, as it does for
-  your own sessions, and has no flag to turn that off. cli-bridge deletes each request's
-  database (about 0.5 MB) afterwards, so you can't resume it in agy; the readable transcript
-  stays in `brain/<conversation id>`.
+- **Claude Code (`claude`):** Default backend (`DEFAULT_MODEL=sonnet`). Runs in an isolated empty temp directory with `--strict-mcp-config`, `--setting-sources ""`, and no built-in tools unless requested.
+- **OpenAI Codex (`codex`):** Runs `codex exec` in a fresh temp folder with `--sandbox read-only`, `--skip-git-repo-check`, and `--ephemeral`. Use `codex` for the CLI's default model or an explicit id (`codex/gpt-5.4`, `gpt-4o`, `o3`). Web search is explicitly disabled (`web_search="disabled"`) unless requested (`web_search="live"`).
+- **Gemini / Antigravity (`agy`):** Runs in a fresh temp folder with `--sandbox` and `--disable-slash-commands`. Run `agy models` (or check `GET /v1/models`) to see the model IDs available on your account, or use `gemini` for the CLI default. Because `agy` is a coding agent without a system-prompt flag, your system prompt is prepended to the message alongside `agy`'s own instructions (~12k input tokens overhead). `cli-bridge` deletes each request's ~0.5 MB conversation database in `~/.gemini/antigravity-cli/conversations` afterward, while readable transcripts remain in `brain/<conversation-id>`. *(Note: Google's terms forbid third-party tools using Antigravity's sign-in directly; `cli-bridge` only runs the unmodified `agy` binary in headless mode, and Google has not explicitly stated how local wrappers are treated.)*
 
-## OpenAI / Codex (optional)
-
-With the [OpenAI Codex CLI](https://github.com/openai/codex) (`codex`) installed and
-signed in with your ChatGPT account, requests whose model is `codex`, `codex/<model>`,
-`openai/<model>`, `*-codex`, or an OpenAI model name (`gpt-*`, `o3`, …) run through `codex exec`:
-
-```bash
-npm install -g @openai/codex
-codex login    # once: sign in with your ChatGPT account in the browser
-```
-
-Use `codex` to let Codex pick its default model, or name one explicitly (e.g.
-`codex/gpt-5.4`, `openai/gpt-5.4-mini`, `gpt-5.3-codex`, `gpt-4o`, `o3`). OpenAI names are
-never handed to Claude: if the Codex CLI isn't installed or signed in, those requests fail
-with a `503` that says so. To send an OpenAI name to another model on purpose, map it with
-`MODEL_ALIASES` (e.g. `gpt-4o=sonnet`).
-
-A few things differ from Claude:
-
-- Each request runs in its own empty folder with `--sandbox read-only`,
-  `--skip-git-repo-check`, and `--ephemeral` (no session files written to `~/.codex`).
-  Exported `OPENAI_API_KEY` / `OPENAI_BASE_URL` env vars are stripped so Codex stays on
-  your ChatGPT login and never loops back into cli-bridge.
-- Images are passed natively with `--image`; PDFs are saved into the request's temp
-  folder for Codex to read, and the folder is deleted afterwards.
-- Web search is off by default (`-c web_search="disabled"`) and turned on per request
-  (`-c web_search="live"`) when `web_search_options` / `"web_search": true` is set.
-- Tool calling, structured JSON (`--output-schema` with strict-schema normalization),
-  streaming (including reasoning summaries and web search events), and effort (`low` …
-  `xhigh`; `max` maps to `xhigh`) work. `max_tokens` warns (not capped); `mcp_servers`
-  and `max_turns` are refused (HTTP 400).
+---
 
 ## Features
 
-### Tool calling
+### Tool / Function Calling
 
-Pass `tools` exactly as you would to OpenAI or Anthropic. When Claude wants a tool, you
-get back `tool_calls` (OpenAI, `finish_reason: "tool_calls"`) or `tool_use` blocks
-(Anthropic, `stop_reason: "tool_use"`). Run the tool, append the result to the
-messages, and call again. `tool_choice` (`auto`, `required`/`any`, a named tool,
-`none`) and turning off parallel calls are supported. Agent frameworks built on
-either SDK work this way.
+Pass `tools` and `tool_choice` (`auto`, `none`, `required`/`any`, named tool, parallel toggle) just as you would to OpenAI or Anthropic.
 
 ```python
-tools = [{"type": "function", "function": {"name": "get_weather",
-          "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}}]
+tools = [{
+    "type": "function",
+    "function": {
+        "name": "get_weather",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}},
+    },
+}]
 r = client.chat.completions.create(model="haiku", messages=msgs, tools=tools)
-call = r.choices[0].message.tool_calls[0]   # get_weather {"city": "Toronto"}
+call = r.choices[0].message.tool_calls[0]
 msgs += [r.choices[0].message, {"role": "tool", "tool_call_id": call.id, "content": "-3C, snowing"}]
-r = client.chat.completions.create(model="haiku", messages=msgs, tools=tools)
+final = client.chat.completions.create(model="haiku", messages=msgs, tools=tools)
 ```
 
-Claude gets your tools as real tools. Claude Code can't take tool definitions directly,
-so this service serves them to it from a small MCP server of its own (Claude sees them
-as `mcp__caller__<name>`; replies use your names). When Claude calls them, the calls come
-back to you and its process waits. Your next request, carrying the results, continues
-that same process, so Claude sees real tool calls and real results all the way through,
-and the final reply is plain text, as on the API. Tool call ids are Claude's own
-(`toolu_…`) in both formats.
+- **Native tool execution (Claude default):** `cli-bridge` exposes your tools to `claude` over an ephemeral localhost MCP endpoint (`mcp__caller__<name>`, mapped back to your tool names in responses). When Claude calls a tool, its process pauses for up to `PAUSE_SECONDS` (default `300s`, up to `MAX_PAUSED=4` concurrent paused runs) and returns `paused_run` in the response. Sending the tool results on the next request resumes that exact process; late results or changed settings fall back seamlessly to replaying the transcript in a new process. If you won't send results back, release the waiting process immediately with `DELETE /v1/paused_runs/<id>`.
+- **Schema emulation:** Used automatically for Gemini, Codex, `NATIVE_TOOLS=0`, forced `tool_choice` (`required`/`any`/named tool), `parallel_tool_calls: false`, or when combining `tools` with a JSON response schema. Tools are described in the system prompt and validated through a structured JSON schema (delivering the reply at the end even when streaming).
 
-A process waits `PAUSE_SECONDS` (default 300) for your results, and at most `MAX_PAUSED`
-(default 4) wait at once, oldest stopped first, since each holds memory. Results that
-arrive later, for calls no process is waiting on, or with different settings (model,
-system prompt, tools, effort, `max_tokens`) still work: they start a new process with the
-conversation so far as a transcript.
+### Per-Request Web Search
 
-A reply that left a process waiting names it in `paused_run` (beside `choices`, or in
-the last chunk and Anthropic's `message_delta` when streaming). A caller that won't send
-those results, because a call ended its conversation or it gave up, can let the process
-go at once with `DELETE /v1/paused_runs/<paused_run>` (204, or 404 once it's gone)
-instead of leaving it to wait out `PAUSE_SECONDS`.
+Enable web search for a single request without turning it on globally:
 
-Real tools can't be forced, so `tool_choice` `required`/`any` or a named tool, turning
-off parallel calls, and tools together with a reply schema use the older emulation:
-your tools are described in the system prompt, Claude answers through a JSON schema that
-is either a reply or a list of calls, and the arguments are validated against each tool's
-`parameters`. Gemini models always use it, and `NATIVE_TOOLS=0` makes Claude use it too.
-With the emulation, the reply arrives in one piece at the end even when streaming. If
-Claude writes text before giving that answer (sometimes its whole reply, followed by
-only a note like "See the answer above."), the text comes back first, then the note.
+- **OpenAI:** `web_search_options: {}`
+- **Anthropic:** server tool `{"type": "web_search_20250305", "name": "web_search"}` (or `web_fetch_*`)
+- **`/ask`:** `"web_search": true`
 
-Tools and a structured reply work together, as on the real APIs: pass `tools` with
-`response_format: {"type": "json_schema", …}` (or Anthropic's `output_config.format`) and
-Claude may call tools first, then answers with JSON in your schema.
+During streaming:
+- **Anthropic** emits standard `server_tool_use` (`web_search` / `web_fetch`) and `web_search_tool_result` / `web_fetch_tool_result` completion blocks.
+- **OpenAI** emits a non-standard `web_tool` delta (`running` → `done` | `failed`) that clients unaware of it safely ignore.
 
-### Web search, per request
+To enable Claude's `WebSearch` and `WebFetch` on *every* request, set `TOOLS=WebSearch,WebFetch` in `.env`.
 
-OpenAI's `web_search_options: {}` or Anthropic's server tools (`{"type":
-"web_search_20250305", "name": "web_search"}`, `web_fetch_*`) let Claude search and read the
-web for that request only, with Claude Code's own WebSearch and WebFetch. `/ask` takes
-`"web_search": true`. Other requests stay without tools. `TOOLS=WebSearch,WebFetch` still turns
-it on for every request.
+### Images & PDFs
 
-When an Anthropic request streams, each search or fetch shows up live as a `server_tool_use` block
-(`web_search` with its `query`, `web_fetch` with its `url`), followed by a `web_search_tool_result`
-or `web_fetch_tool_result` block once it returns. Those result blocks only mark that it finished:
-what Claude read stays inside Claude Code, and the reply text says what it found. Sent back in a
-later request, these blocks are accepted and left out.
+Send inline base64 data (remote URLs and uploaded file IDs are not supported):
 
-OpenAI's format has nothing for these, so a streamed `/v1/chat/completions` reply carries each one
-as a non-standard `web_tool` delta, once as it starts and once as it returns:
-`{"id", "name": "web_search", "input": {"query"}, "status": "running"}` (or `web_fetch` with
-`{"url"}`), then `{"id", "name", "status": "done" | "failed"}`. Clients that don't know the field
-ignore it.
-
-### Images
-
-OpenAI: `{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}`.
-Anthropic: `{"type": "image", "source": {"type": "base64", ...}}`. PNG, JPEG, GIF and
-WebP. Remote image URLs aren't fetched, so send the bytes.
-
-### PDFs
-
-OpenAI: `{"type": "file", "file": {"filename": "a.pdf", "file_data": "data:application/pdf;base64,..."}}`.
-Anthropic: `{"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "..."}}`.
-Claude reads the text and the page images. Uploaded file ids and remote URLs aren't supported, so
-send the bytes.
-
-### Structured JSON
-
-Pass a JSON Schema and get validated JSON back:
-
-```python
-r = client.chat.completions.create(model="haiku", messages=[...],
-    response_format={"type": "json_schema", "json_schema": {"name": "tx", "schema": {...}}})
-data = json.loads(r.choices[0].message.content)
-```
-
-Anthropic: `output_config={"format": {"type": "json_schema", "schema": {...}}}`.
-`/ask`: `"json_schema": {...}`. OpenAI's `{"type": "json_object"}` is also accepted.
-
-### max_tokens and settings that can't be applied
-
-`max_tokens` (OpenAI's `max_completion_tokens` wins over it) caps each reply, as on the
-API: a reply cut there ends with `finish_reason: "length"` (Anthropic: `stop_reason:
-"max_tokens"`; `/ask`: `"stop_reason": "length"`). Claude Code would otherwise carry on
-by itself after the cut, so the process is stopped there. Gemini models can't be capped.
-
-Neither CLI can set `temperature`, `top_p`, `top_k`, `stop`/`stop_sequences`, `seed`,
-penalties, `logit_bias`, log probabilities, `n` or Anthropic's `thinking` (use effort).
-A request that sets one (to anything but the value that applies anyway, like
-`temperature: 1`) still runs, and each is reported back as a warning: in a `Warning`
-header (`299 cli-bridge "…"`), in a `warnings` list in the JSON reply, and in the log.
-
-### Thinking effort
-
-OpenAI's `reasoning_effort`, Anthropic's `output_config.effort`, or `effort` on `/ask`:
-`low` | `medium` | `high` | `xhigh` | `max`. The default comes from `EFFORT`.
-
-Claude's thinking comes back as a summary in `reasoning_content` (OpenAI format, beside
-`content`, and as `reasoning_content` deltas when streaming). It is never part of the reply
-text. On the Anthropic endpoint, a streamed reply carries it as `thinking` blocks with
-`thinking_delta`s, as the real API does: between tool calls these are usually a sentence on what
-Claude found and will do next, handy as a progress line. Set `THINKING_SUMMARIES=0` to leave it
-out. Gemini models return no thinking text.
-
-### Agents: attaching MCP tool servers (non-standard extension)
-
-All three endpoints also accept:
-
-- `mcp_servers: [{"name": "finstore", "url": "http://127.0.0.1:4700/mcp/…"}]`: MCP tool
-  servers (Streamable HTTP) that Claude may call, as many times as it needs, before it
-  answers. Only `http://` URLs on localhost are accepted, never commands, and every tool
-  of an attached server is pre-approved (headless mode can't ask).
-- `max_turns: 12`: a cap on agent steps. Exceeding it returns HTTP 422.
-
-Unlike `tools`, here Claude Code runs the loop itself, and your server only answers
-`tools/list` and `tools/call`. What a tool returns is what Claude sees, so the tool
-server is where you decide how much of your data an agent can reach.
-
-## Endpoints
-
-| Endpoint | |
-|---|---|
-| `POST /v1/chat/completions` | OpenAI chat format |
-| `POST /v1/messages` | Anthropic Messages format |
-| `POST /ask` | `{"prompt", "system"?, "model"?, "json_schema"?, "effort"?, "web_search"?, "max_tokens"?}` → `{"reply", "model", "usage"}` |
-| `DELETE /v1/paused_runs/<id>` | Stops a process waiting for tool results (`paused_run` in the reply that paused it); 204, or 404 |
-| `GET /v1/models` | Model aliases, in OpenAI or Anthropic shape (by `anthropic-version` header) |
-| `GET /stats` | Requests, errors, tokens per model, and your plan usage (`plan.windows`) as of the last request |
-| `GET /health` | Status, no auth; `paused` is how many processes wait for tool results |
-
-## Configuration (`.env`)
-
-`.env` is read from the folder you start cli-bridge in. Real environment variables win.
-
-| Variable | Default | |
+| Media | OpenAI format | Anthropic format |
 |---|---|---|
-| `PORT` / `HOST` | `8787` / `127.0.0.1` | Keep localhost unless you set `API_KEY` |
-| `API_KEY` | none | Required as `Authorization: Bearer …` or `x-api-key` when set. Required to bind beyond localhost |
-| `DEFAULT_MODEL` | `sonnet` | Used when a request doesn't name a model |
-| `MODEL_ALIASES` | none | Your own names, e.g. `gpt-4o-mini=haiku,gpt-4o=sonnet` (these win over the built-in routing) |
-| `TOOLS` | none | e.g. `WebSearch,WebFetch` to let Claude search the web. Files and shell are never enabled. |
-| `EFFORT` | CLI default | `low` … `max` thinking effort |
-| `THINKING_SUMMARIES` | on | Return summaries of Claude's thinking as `reasoning_content`; `0` to turn off |
-| `MAX_CONCURRENT` | `2` | Extra requests wait in line |
-| `TIMEOUT_SECONDS` | `300` | Per request |
-| `NATIVE_TOOLS` | on | Your tools as real tools for Claude; `0` to describe them in the system prompt instead |
-| `PAUSE_SECONDS` | `300` | How long a process waits for your tool results |
-| `MAX_PAUSED` | `4` | How many processes may wait for tool results at once |
-| `ALLOWED_ORIGINS` | none | Requests carrying a browser `Origin` are refused unless listed, so a web page can't spend your subscription. Comma-separated, e.g. `http://localhost:5173,tauri://localhost` (the second is any Tauri desktop app). Listed origins get CORS headers and still need `API_KEY` when it's set |
-| `CLAUDE_CLI` | `claude` | Full path, if it isn't on `PATH` |
-| `AGY_CLI` | `agy` | The Antigravity CLI, for `gemini-*` models. Full path if it isn't on `PATH` (e.g. `~/.local/bin/agy` under a background service) |
-| `CODEX_CLI` | `codex` | The OpenAI Codex CLI, for `codex`, `codex/*`, `openai/*`, `*-codex`, `gpt-*`, and `o1`/`o3`/`o4-*` models. Full path if it isn't on `PATH` |
-| `CODEX_MODELS` | none | Extra Codex model ids (comma-separated) to advertise in `GET /v1/models` alongside `codex` |
+| **Images** (PNG, JPEG, GIF, WebP) | `{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}` | `{"type": "image", "source": {"type": "base64", ...}}` |
+| **PDFs** | `{"type": "file", "file": {"filename": "a.pdf", "file_data": "data:application/pdf;base64,..."}}` | `{"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": "..."}}` |
 
-Each model name goes to exactly one CLI, with no fallback between them: Claude names
-(`haiku`, `sonnet`, `opus`, `fable`, `claude-*`) to Claude Code, `gemini*` to the Antigravity
-CLI, and OpenAI names (`codex`, `codex/*`, `openai/*`, `*-codex`, `gpt-*`, `o3`…) to the Codex
-CLI. If that CLI isn't installed or signed in, the request fails with a `503` saying which
-one and how to fix it. Any other name is refused with a `404` unless you map it with
-`MODEL_ALIASES` (an alias can point at any backend, e.g. `gpt-4o=gemini-3.8-flash-high`).
+### Structured JSON Output
 
-To reach it from your other devices, keep `HOST=127.0.0.1` and use something like
-Tailscale, or set `HOST=0.0.0.0` with a strong `API_KEY` on a trusted network only.
+- **OpenAI:** `response_format={"type": "json_schema", "json_schema": {"name": "...", "schema": {...}}}` (or `{"type": "json_object"}`)
+- **Anthropic:** `output_config={"format": {"type": "json_schema", "schema": {...}}}`
+- **`/ask`:** `"json_schema": {...}`
 
-## Privacy: what reaches Anthropic
+Works alongside `tools`: the model can call tools first and return the final answer matching your schema.
 
-Claude runs on Anthropic's servers, so **the prompt and the reply of every request are
-sent to Anthropic** (encrypted in transit). Nothing can change that short of a local
-model. What this service does about everything else:
+### Thinking Effort & Reasoning Summaries
 
-- Turns off Claude Code's usage metrics, error reports, feedback surveys and transcript
-  uploads (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` and friends).
-- Writes no transcripts to `~/.claude` (`--no-session-persistence`) and never logs
-  prompts, only route, status and timing.
-- Gives Claude no built-in tools by default, so it can't fetch URLs or touch files. A request
-  that asks for web search gets WebSearch and WebFetch for itself only; files and shell never.
-  Nothing a prompt says can make it send your data anywhere else.
+Set per-request effort (`low` | `medium` | `high` | `xhigh` | `max`) via OpenAI's `reasoning_effort`, Anthropic's `output_config.effort`, or `/ask`'s `effort` (default from `EFFORT`).
 
-One setting only you can change: **claude.ai → Settings → Privacy → Help improve Claude → off**.
-With it off, Anthropic keeps your chats 30 days and doesn't train on them. With it on,
-it keeps them 5 years and may use them for training. Turn it off before sending
-personal data.
+- On **OpenAI**, thinking summaries are returned beside `content` in `reasoning_content` (and as `reasoning_content` deltas when streaming).
+- On **Anthropic** (streaming), thinking arrives as `thinking` blocks with `thinking_delta` events.
+- Set `THINKING_SUMMARIES=0` to omit reasoning output.
 
-Requests to `gemini-*` models go to Google instead, under your Google account's own
-privacy settings.
+### `max_tokens` & Unsupported Parameters
 
-For data that must never leave your machine, point your app at a local model instead
-(e.g. Ollama, which serves an OpenAI-compatible API at `http://127.0.0.1:11434/v1`).
+- **`max_tokens`** (`max_completion_tokens` takes precedence on OpenAI) caps replies on **Claude** (`finish_reason: "length"` / `stop_reason: "max_tokens"`). On **Codex** and **Gemini**, the request still runs uncapped with a warning.
+- **Unsupported sampling parameters** (`temperature`, `top_p`, `top_k`, `stop`/`stop_sequences`, `seed`, penalties, `logit_bias`, `logprobs`, `n > 1`, Anthropic `thinking`) cannot be set on the CLIs. Requests still run, and ignored settings are reported via the `Warning` HTTP header (`299 cli-bridge "..."`), a `warnings` array in non-streaming JSON responses, and server logs.
 
-## Limits compared with a real API
+### Local MCP Agent Mode (Claude Extension)
 
-- **About 2–5 s of startup per request** (a fresh `claude` process each time). Fine for
-  interactive use. For bulk jobs, batch your data (one request per month of
-  transactions, not one per transaction).
-- **Your plan's usage limits apply** (5-hour and weekly windows). When you hit them,
-  requests fail with HTTP 429. `/stats` shows how close you are.
-- Conversations are stateless: send the full history each time, as with the real APIs.
-  Multi-turn history is flattened into one prompt.
-- Ignored: `temperature`, `top_p`, `max_tokens`, `stop`, `n` (only one choice).
-  Not supported: audio, files other than PDFs, uploaded file ids, remote image/PDF URLs, Anthropic server tools other than
-  web search and web fetch, `/v1/messages/count_tokens`.
-- Runs only where `claude` (and `agy`, for Gemini) is signed in, i.e. your machine.
+All three generation endpoints accept two non-standard fields for **Claude** models:
+
+- `mcp_servers`: up to 4 Streamable HTTP MCP servers on localhost (`[{"name": "finstore", "url": "http://127.0.0.1:4700/mcp/..."}]`). Only `http://` loopback URLs are allowed (never shell commands), and their tools are pre-approved so Claude Code runs the entire agent loop itself.
+- `max_turns`: integer `1`–`40` capping agent steps (exceeding it returns HTTP `422`).
+
+---
+
+## API Endpoints
+
+| Method & Path | Description |
+|---|---|
+| `POST /v1/chat/completions` | OpenAI Chat Completions API (streaming & non-streaming) |
+| `POST /v1/messages` | Anthropic Messages API (streaming & non-streaming) |
+| `POST /ask` | Minimal JSON endpoint: `{"prompt", "system"?, "model"?, "json_schema"?, "effort"?, "web_search"?, "max_tokens"?, "mcp_servers"?, "max_turns"?}` |
+| `DELETE /v1/paused_runs/<id>` | Release a Claude process waiting for tool results (`204` or `404`) |
+| `GET /v1/models` | Available models in OpenAI shape, or Anthropic shape when `anthropic-version` header is sent |
+| `GET /stats` | Request/error counts, token usage per model, uptime, and Claude plan window utilization (`plan.windows`) |
+| `GET /health` | Unauthenticated status check (`ok`, `default_model`, `tools`, `running`, `queued`, `paused`) |
+
+---
+
+## Configuration
+
+Settings are loaded from `.env` in the working directory at startup; real environment variables override `.env`.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` / `HOST` | `8787` / `127.0.0.1` | Bind address. Binding outside loopback requires `API_KEY`. |
+| `API_KEY` | *(none)* | Checked via `Authorization: Bearer <key>` or `x-api-key`. |
+| `DEFAULT_MODEL` | `sonnet` | Model used when a request omits `model`. |
+| `MODEL_ALIASES` | *(none)* | Comma-separated overrides, e.g. `gpt-4o-mini=haiku,gpt-4o=sonnet`. |
+| `TOOLS` | *(none)* | Built-in Claude tools enabled for every request (e.g. `WebSearch,WebFetch`). Files/shell are never enabled. |
+| `EFFORT` | *(CLI default)* | Default thinking effort: `low`, `medium`, `high`, `xhigh`, or `max`. |
+| `THINKING_SUMMARIES` | `1` | Include reasoning summaries (`0` to disable). |
+| `MAX_CONCURRENT` | `2` | Max simultaneous CLI processes across all providers; extras queue. |
+| `TIMEOUT_SECONDS` | `300` | Per-request timeout. |
+| `NATIVE_TOOLS` | `1` | Serve caller tools natively to Claude via MCP (`0` forces schema emulation). |
+| `PAUSE_SECONDS` | `300` | How long a Claude process waits for tool results. |
+| `MAX_PAUSED` | `4` | Max simultaneously paused Claude processes (oldest evicted first). |
+| `ALLOWED_ORIGINS` | *(none)* | Comma-separated `Origin` allowlist (e.g. `http://localhost:5173,tauri://localhost`). Unlisted browser/desktop-app origins are blocked; listed origins get CORS headers and still require `API_KEY` when set. |
+| `CLAUDE_CLI` | `claude` | Path to the Claude Code binary. |
+| `CODEX_CLI` | `codex` | Path to the OpenAI Codex binary. |
+| `CODEX_MODELS` | *(none)* | Extra Codex model IDs (comma-separated) to advertise in `GET /v1/models`. |
+| `AGY_CLI` | `agy` | Path to the Antigravity CLI binary. |
+
+> [!TIP]
+> To reach `cli-bridge` from your other devices, keep `HOST=127.0.0.1` and tunnel over Tailscale/SSH, or bind `HOST=0.0.0.0` with a strong `API_KEY` (`openssl rand -hex 24`) on a trusted network only.
+
+---
+
+## Privacy & Limits
+
+### Privacy
+
+Prompts and replies are sent to whichever provider handles the requested model (**Anthropic**, **OpenAI**, or **Google**) under that account's privacy settings. On your machine, `cli-bridge`:
+
+- Disables Claude Code telemetry, error reporting, feedback surveys, and non-essential traffic (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1`).
+- Persists no Claude or Codex session history (`--no-session-persistence`, `--ephemeral`), deletes Gemini's per-request `.db` files, and never logs prompt contents (only route, status, and timing).
+- Runs every CLI in an empty sandboxed temp folder with no filesystem/shell tools by default, and rejects requests from browser pages or desktop app windows unless their `Origin` is explicitly listed in `ALLOWED_ORIGINS`.
+
+> Before sending personal data, review your provider's data-sharing/training toggle (for example, **claude.ai → Settings → Privacy → Help improve Claude → off**). For data that must never leave your machine, use a local server such as [Ollama](https://ollama.com/) (`http://127.0.0.1:11434/v1`).
+
+### Limits Compared with Direct APIs
+
+- **~2–5s startup overhead per request** (a fresh CLI process is spawned each time). Batch bulk workloads rather than making tiny per-item requests.
+- **Subscription usage windows apply.** Hitting your plan's quota returns HTTP `429` (check `GET /stats` → `plan.windows` for Claude window reset times).
+- **Stateless history:** Send full conversation history on each turn; multi-turn chats are flattened into a single prompt (except when resuming a paused native Claude tool run).
+- **Not supported:** Sampling controls (`temperature`, `top_p`, `stop`, `seed`, `n > 1`), audio, non-PDF files, uploaded file IDs, remote image/PDF URLs, `/v1/messages/count_tokens`, and Anthropic server tools other than `web_search` / `web_fetch`.
+
+---
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| `503` … "run `claude` then /login" | The CLI is signed out. Run `claude`, type `/login`, then `/exit`. |
-| `429` | You've reached your plan's usage window. Check `/stats` → `plan.windows` for when it resets. |
-| `503` … "run `agy` on the host to sign in" | The Antigravity CLI is signed out. Run `agy` and sign in. |
-| `503` … "run `codex login` on the host" | The Codex CLI is signed out, so OpenAI models (`gpt-*`, `codex`, …) can't run. Run `codex login`. |
-| `503` … "isn't installed on the host" | The CLI for that model's provider isn't installed (or isn't on `PATH`). Install it or set `CLAUDE_CLI` / `AGY_CLI` / `CODEX_CLI`. |
-| `404` "The model … does not exist here" | No CLI serves that name. Use a Claude, Gemini, or OpenAI model name, or map yours with `MODEL_ALIASES`. |
-| `502` "Gemini tried to use RunCommand…" | Gemini tried a command that needs permission, which headless mode denies. Retry, or reword the request so it doesn't need one. |
-| `Could not run "claude"` | `claude` isn't on `PATH` for this process (common under a background service). Set `CLAUDE_CLI` to the output of `which claude`, or rerun `npm run install-service`. |
-| `403` "Requests from web pages" | Calls from a browser page or a desktop app's window are blocked by default. Add the origin the message names to `ALLOWED_ORIGINS` if you mean it. |
-| `504` | The request took longer than `TIMEOUT_SECONDS`. |
-| "Port 8787 is already in use" | It's already running (maybe as the background service), or set `PORT`. |
+| `503` … "run `claude` then `/login`" | Claude Code is signed out. Run `claude`, type `/login`, then `/exit`. |
+| `503` … "run `codex login` on the host" | Codex CLI is signed out. Run `codex login`. |
+| `503` … "run `agy` on the host to sign in" | Antigravity CLI is signed out. Run `agy` and complete sign-in. |
+| `503` … "isn't installed on the host" | Install that provider's CLI or set `CLAUDE_CLI` / `CODEX_CLI` / `AGY_CLI` to its full path. |
+| `404` "The model … does not exist here" | Use a supported Claude, OpenAI, or Gemini model name, or map custom names with `MODEL_ALIASES`. |
+| `429` | Plan rate/usage limit hit. Check `GET /stats` → `plan.windows` for reset time. |
+| `502` "Gemini tried to use …" | Gemini attempted a tool requiring permission (denied in headless mode). Retry or rephrase. |
+| `Could not run "claude"` | Binary isn't on the service's `PATH`. Set `CLAUDE_CLI` to `which claude` or rerun `npm run install-service`. |
+| `403` "Requests from web pages" | Calls from a browser page or desktop app window are blocked by default. Add the origin named in the error to `ALLOWED_ORIGINS` if intended. |
+| `504` | Request exceeded `TIMEOUT_SECONDS`. |
+| `Port 8787 is already in use` | Another instance (or the background service) is running, or change `PORT`. |
+
+---
 
 ## Development
 
+Tests run completely offline using fake CLI binaries (`test/fake-claude.mjs`, `test/fake-codex.mjs`, `test/fake-agy.mjs`) — no accounts or network calls required:
+
 ```bash
-npm test   # offline: uses test/fake-claude.mjs and test/fake-agy.mjs, no accounts or requests
+npm test
 ```
 
-The code is small: `server.mjs` (routes), `lib/openai.mjs` and `lib/anthropic.mjs`
-(the two API formats), `lib/conversation.mjs` (turning either into one prompt, and
-tool calls), `lib/backends.mjs` (which CLI answers), `lib/claude.mjs` and
-`lib/gemini.mjs` (running `claude` and `agy`), `lib/cli.mjs` (what they share:
-processes, the concurrency limit, stats).
+### Project Layout
+
+| File | Role |
+|---|---|
+| `server.mjs` | HTTP server, auth, CORS/origin guard, routes, startup banner |
+| `lib/openai.mjs` | `POST /v1/chat/completions` request parsing & SSE/JSON formatting |
+| `lib/anthropic.mjs` | `POST /v1/messages` request parsing & SSE/JSON formatting |
+| `lib/conversation.mjs` | Shared message normalization, transcript flattening, and emulated tool schemas |
+| `lib/backends.mjs` | Model-to-provider routing and CLI readiness checks |
+| `lib/claude.mjs`, `lib/claude-run.mjs` | Claude Code runner, native MCP tool server, and paused-run lifecycle |
+| `lib/codex.mjs` | OpenAI Codex (`codex exec`) runner and strict JSON Schema normalization |
+| `lib/gemini.mjs` | Antigravity (`agy`) runner and conversation DB cleanup |
+| `lib/cli.mjs` | Shared subprocess streaming, concurrency semaphore, and `/stats` tracking |
+| `lib/params.mjs`, `lib/web-events.mjs` | `max_tokens`/parameter warnings and streamed web-tool event translation |
+| `lib/config.mjs`, `lib/http.mjs` | `.env` configuration loader and HTTP/SSE helpers |
